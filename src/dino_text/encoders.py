@@ -25,13 +25,13 @@ VISION_PRESETS: dict[str, str] = {
 }
 
 # Supported frozen text encoders: preset -> (repo_id, subfolder, pooling)
-TEXT_PRESETS: dict[str, tuple[str, str | None, TextPoolingMode]] = {
-    # 109M BERT-B Platonic JEPA (Balestriero & LeCun, Nov 2026)
-    "platonic-jepa-wiki-bert-b": ("galilai-group/platonic-captioner-photo", "text_jepa", "cls"),
-    # 335M BERT-L Platonic JEPA (Balestriero & LeCun, Nov 2026)
-    "platonic-jepa-wiki-bert-l": ("galilai-group/platonic-jepa-wiki-bert-l", None, "cls"),
-    # 109M MPNet sentence encoder (strong caption/retrieval geometry, mean pooling)
-    "all-mpnet-base-v2": ("sentence-transformers/all-mpnet-base-v2", None, "mean"),
+TEXT_PRESETS: dict[str, tuple[str, str | None, TextPoolingMode, int]] = {
+    # 109M BERT-B Platonic JEPA (Balestriero & LeCun, Nov 2026; model card max_length=64)
+    "platonic-jepa-wiki-bert-b": ("galilai-group/platonic-captioner-photo", "text_jepa", "cls", 64),
+    # 335M BERT-L Platonic JEPA (Balestriero & LeCun, Nov 2026; model card max_length=64)
+    "platonic-jepa-wiki-bert-l": ("galilai-group/platonic-jepa-wiki-bert-l", None, "cls", 64),
+    # 109M MPNet sentence encoder (official sentence-transformers max_seq_length=384)
+    "all-mpnet-base-v2": ("sentence-transformers/all-mpnet-base-v2", None, "mean", 384),
 }
 
 
@@ -70,17 +70,19 @@ class PlatonicTextEncoder:
         model_name_or_preset: str = "platonic-jepa-wiki-bert-b",
         subfolder: str | None = None,
         device: str | None = None,
-        max_length: int = 64,
+        max_length: int | None = None,
         pooling: TextPoolingMode | None = None,
     ) -> None:
         torch, _, AutoModel, AutoTokenizer = _require_hf()
         if model_name_or_preset in TEXT_PRESETS:
-            repo_id, default_sub, default_pool = TEXT_PRESETS[model_name_or_preset]
+            repo_id, default_sub, default_pool, default_len = TEXT_PRESETS[model_name_or_preset]
             subfolder = subfolder if subfolder is not None else default_sub
             pooling = pooling if pooling is not None else default_pool
+            max_length = max_length if max_length is not None else default_len
         else:
             repo_id = model_name_or_preset
             pooling = pooling or ("mean" if "mpnet" in repo_id.lower() else "cls")
+            max_length = max_length if max_length is not None else (384 if pooling == "mean" else 64)
 
         self.repo_id = repo_id
         self.subfolder = subfolder
