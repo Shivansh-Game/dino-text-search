@@ -125,7 +125,6 @@ All adapters are trained on **69,504 image–caption pairs** (Flickr30k train + 
 | `dinov3-vit7b16-cls_mean_patch` | `infonce_mlp` | `raw_cosine` | 8192→768 | 0.279 | 0.640 | 0.904 | 0.951 |
 | `dinov3-vit7b16-cls_mean_patch` | `infonce_mlp` | `centered` | 8192→768 | 0.279 | 0.659 | 0.911 | 0.955 |
 </details>
----
 
 ## Fit Your Own Custom Domain Adapter
 
