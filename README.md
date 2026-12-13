@@ -10,7 +10,7 @@ Teams already index images with DINOv2 or DINOv3 because self-supervised vision 
 - **Pure-NumPy projection:** Pre-fitted `.safetensors` weights live on [Hugging Face Hub (`Shivansh-1127581/dino-text-rotations`)](https://huggingface.co/Shivansh-1127581/dino-text-rotations), not inside the pip package.
 - **Custom domain tuning:** Fit your own adapter on your own catalog in seconds with `fit_adapter(...)`.
 
-[assets/demo.gif]
+![dino-text-search live demo](assets/demo.gif)
 
 ---
 
