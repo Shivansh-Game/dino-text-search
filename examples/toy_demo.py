@@ -3,16 +3,18 @@
 
 Two modes:
   1) --synthetic (default): Zero-download, pure-NumPy demo that runs in <2 seconds.
-     Simulates a raw DINOv2 (768-D) vector DB and a Platonic JEPA (768-D) text space
-     related by an unknown orthogonal rotation + modality-specific nuisance, fits both
-     `centered` and `raw_cosine` rotations, and runs text queries against the DB.
+     Simulates a raw DINOv2 (768-D) vector DB and a text space related by an unknown
+     orthogonal rotation + modality-specific nuisance, fits both `centered` and
+     `raw_cosine` rotations, and runs text queries against the DB.
 
-  2) --live: Uses real Hugging Face models (`facebook/dinov2-base` +
-     `galilai-group/platonic-captioner-photo` `text_jepa/`) on a small slice of
-     Flickr30k, fits a `.safetensors` rotation, and runs real text-to-image queries.
+  2) --live: Uses real Hugging Face models (`dinov2-vitb14` + `all-mpnet-base-v2`) on a
+     small slice of Parquet-native Flickr30k (`lmms-lab-encoder/flickr30k`). Pass
+     `--from-hub` to query with your pre-fitted InfoNCE pack from Hugging Face Hub,
+     or omit it to fit a quick local rotation on the fly.
 
 Examples:
     python examples/toy_demo.py --synthetic
+    python examples/toy_demo.py --live --from-hub --num-pairs 500 --query "a dog running on the beach"
     python examples/toy_demo.py --live --num-pairs 1500 --query "a dog running on the beach"
 """
 
@@ -39,11 +41,9 @@ def run_synthetic_demo() -> None:
     print("=== dino-text-search: Synthetic Toy Demo (Pure NumPy, Offline) ===\n")
     rng = np.random.default_rng(42)
 
-    # Simulate 20 semantic scene concepts across 2,000 image-caption pairs
-    # (1,600 fit pairs + 400 held-out test pairs)
     d_world = 64
-    d_dino = 768   # e.g., DINOv2 ViT-B/14 CLS
-    d_jepa = 768   # e.g., Platonic JEPA BERT-B CLS
+    d_dino = 768
+    d_txt = 768
     n_train, n_test = 1600, 400
     n_total = n_train + n_test
 
@@ -70,44 +70,37 @@ def run_synthetic_demo() -> None:
         "kayaker paddling across a calm lake",
     ]
 
-    # World states live in a shared latent space; each item is a scene + per-instance detail
     concept_centers = l2_normalize(rng.standard_normal((len(scene_names), d_world)))
     labels = rng.integers(0, len(scene_names), size=n_total)
     Z = l2_normalize(concept_centers[labels] + 0.55 * rng.standard_normal((n_total, d_world)))
 
-    # True unknown rotations from world -> DINO space and world -> Platonic JEPA space
     Q_dino = _random_orthogonal(d_world, d_dino, rng)
-    Q_jepa = _random_orthogonal(d_world, d_jepa, rng)
+    Q_txt = _random_orthogonal(d_world, d_txt, rng)
 
-    # Real DINO vectors have a non-zero mean offset + modality-specific nuisance (lighting/camera)
-    # Scale nuisance & mean shift relative to unit-norm signal (||Z @ Q|| = 1)
     dino_mean_shift = 0.60 * l2_normalize(rng.standard_normal((1, d_dino))).astype(np.float32)
     visual_nuisance = 0.35 * l2_normalize(rng.standard_normal((n_total, d_dino))).astype(np.float32)
-    text_nuisance = 0.35 * l2_normalize(rng.standard_normal((n_total, d_jepa))).astype(np.float32)
+    text_nuisance = 0.35 * l2_normalize(rng.standard_normal((n_total, d_txt))).astype(np.float32)
 
     V_all = (Z @ Q_dino) + dino_mean_shift + visual_nuisance
-    T_all = (Z @ Q_jepa) + text_nuisance
+    T_all = (Z @ Q_txt) + text_nuisance
 
     V_train, T_train = V_all[:n_train], T_all[:n_train]
     V_test, T_test = V_all[n_train:], T_all[n_train:]
     test_labels = labels[n_train:]
 
-    # 1. Check fit-free mutual 10-NN (as in the PRH paper)
     mknn = mutual_knn(V_test, T_test, k=10)
     print(f"Fit-free alignment (mutual 10-NN on {n_test} held-out pairs): {mknn:.3f} (chance: {10/n_test:.3f})")
 
-    # 2. Baseline: unaligned dot product (chance)
     raw_sim = l2_normalize(T_test) @ l2_normalize(V_test).T
     raw_r1 = float(np.mean(np.argmax(raw_sim, axis=1) == np.arange(n_test)))
     print(f"Before rotation  (raw cosine T->I R@1):                     {raw_r1:.3f}\n")
 
-    # 3. Fit both `centered` and `raw_cosine` rotations
     for mode in ("centered", "raw_cosine"):
         rot = fit_rotation(
             V_train,
             T_train,
             mode=mode,
-            metadata={"vision_model": "synthetic-dinov2-vitb14", "text_model": "synthetic-platonic-jepa"},
+            metadata={"vision_model": "synthetic-dinov2-vitb14", "text_model": "synthetic-text"},
         )
         metrics = evaluate_retrieval(V_test, T_test, rot, search_space="dino_db")
         t2i = metrics["text_to_image"]
@@ -117,13 +110,11 @@ def run_synthetic_demo() -> None:
             f"I->T R@1={i2t['R@1']:.3f}  mean_cos={metrics['mean_cosine']['value']:.3f}"
         )
 
-    # 4. Save & reload round-trip + simulated vector DB search using `raw_cosine`
     rot_dropin = fit_rotation(V_train, T_train, mode="raw_cosine")
     with tempfile.TemporaryDirectory() as tmp:
         path = rot_dropin.save(Path(tmp) / "synthetic_raw_cosine.npz")
         loaded = ProcrustesRotation.load(path)
 
-    # Existing untouched DINO DB: raw L2-normalized image vectors
     existing_dino_db = l2_normalize(V_test)
     print("\n--- Simulated Text Search Against Untouched Raw DINO DB (Top-3 Hits) ---")
     for query_idx in (0, 3, 7):
@@ -147,6 +138,9 @@ def run_live_demo(
     dataset_name: str,
     num_pairs: int,
     query: str,
+    from_hub: bool,
+    hub_repo: str | None,
+    map_type: str,
     save_path: str | None,
 ) -> None:
     from datasets import load_dataset
@@ -154,11 +148,9 @@ def run_live_demo(
     from dino_text.encoders import DinoVisionEncoder, PlatonicTextEncoder
     from dino_text.query import DinoTextQuery
 
-    print(f"=== dino-text-search: Live Demo ({vision_model} + {text_model}) ===")
+    print(f"=== dino-text-search: Live Demo ({vision_model} | {pooling}) ===")
     ds = load_dataset(dataset_name, split="test")
     n = min(len(ds), num_pairs)
-    n_test = max(100, n // 5)
-    n_train = n - n_test
 
     images, captions = [], []
     for i in range(n):
@@ -168,43 +160,64 @@ def run_live_demo(
         captions.append(str(cap))
 
     vis_enc = DinoVisionEncoder(vision_model, pooling=pooling)  # type: ignore[arg-type]
-    txt_enc = PlatonicTextEncoder(text_model)
-
     print(f"Encoding {n} images with {vis_enc.model_id} ({pooling})...")
     V = vis_enc.encode(images)
-    print(f"Encoding {n} captions with {txt_enc.repo_id}...")
-    T = txt_enc.encode(captions)
 
-    V_train, T_train = V[:n_train], T[:n_train]
-    V_test, T_test = V[n_train:], T[n_train:]
-    test_caps = captions[n_train:]
+    if from_hub:
+        preset = f"{vision_model}-{pooling.replace('+', '_')}"
+        print(f"Loading pre-fitted adapter from Hub ({preset}, map_type={map_type}, mode=raw_cosine)...")
+        q_enc = DinoTextQuery.from_hub(
+            repo_id=hub_repo,
+            preset=preset,
+            map_type=map_type,  # type: ignore[arg-type]
+            mode="raw_cosine",
+        )
+        T = q_enc.text_encoder.encode(captions)
+        metrics = evaluate_retrieval(V, T, q_enc.rotation, search_space="dino_db")
+        t2i = metrics["text_to_image"]
+        print(
+            f"\nZero-reindexing Hub eval ({n} images, raw_cosine mode): "
+            f"T->I R@1={t2i['R@1']:.3f}  R@5={t2i['R@5']:.3f}  R@10={t2i['R@10']:.3f}"
+        )
+        db = l2_normalize(V)
+        test_caps = captions
+    else:
+        n_test = max(100, n // 5)
+        n_train = n - n_test
+        txt_enc = PlatonicTextEncoder(text_model)
+        print(f"Encoding {n} captions with {txt_enc.repo_id}...")
+        T = txt_enc.encode(captions)
 
-    rot = fit_rotation(
-        V_train,
-        T_train,
-        mode="raw_cosine",
-        metadata={
-            "vision_model": vis_enc.model_id,
-            "pooling": pooling,
-            "text_model": text_model,
-            "fit_dataset": dataset_name,
-        },
-    )
-    metrics = evaluate_retrieval(V_test, T_test, rot, search_space="dino_db")
-    t2i = metrics["text_to_image"]
-    print(
-        f"\nHeld-out test ({n_test} pairs, raw_cosine mode): "
-        f"T->I R@1={t2i['R@1']:.3f}  R@5={t2i['R@5']:.3f}  R@10={t2i['R@10']:.3f}"
-    )
+        V_train, T_train = V[:n_train], T[:n_train]
+        V_test, T_test = V[n_train:], T[n_train:]
+        test_caps = captions[n_train:]
 
-    if save_path:
-        out = rot.save(save_path)
-        print(f"Saved rotation matrix -> {out}")
+        rot = fit_rotation(
+            V_train,
+            T_train,
+            mode="raw_cosine",
+            metadata={
+                "vision_model": vis_enc.model_id,
+                "pooling": pooling,
+                "text_model": text_model,
+                "fit_dataset": dataset_name,
+            },
+        )
+        metrics = evaluate_retrieval(V_test, T_test, rot, search_space="dino_db")
+        t2i = metrics["text_to_image"]
+        print(
+            f"\nHeld-out test ({n_test} pairs, raw_cosine mode): "
+            f"T->I R@1={t2i['R@1']:.3f}  R@5={t2i['R@5']:.3f}  R@10={t2i['R@10']:.3f}"
+        )
 
-    # Run a live text query against the raw DINOv2 test index
-    q_enc = DinoTextQuery(rotation=rot, text_encoder=txt_enc)
+        if save_path:
+            out = rot.save(save_path)
+            print(f"Saved rotation matrix -> {out}")
+
+        q_enc = DinoTextQuery(rotation=rot, text_encoder=txt_enc)
+        db = l2_normalize(V_test)
+
     q_vec = q_enc.encode(query)
-    db = l2_normalize(V_test)
     scores = db @ q_vec
     top5 = np.argsort(-scores)[:5]
 
@@ -217,14 +230,17 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Run offline synthetic or live DINO text-search demo.")
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--synthetic", action="store_true", help="Run fast offline NumPy demo (default)")
-    group.add_argument("--live", action="store_true", help="Run live Hugging Face DINOv2 + Platonic JEPA demo")
+    group.add_argument("--live", action="store_true", help="Run live Hugging Face DINO demo")
 
     parser.add_argument("--vision-model", default="dinov2-vitb14")
     parser.add_argument("--pooling", default="cls", choices=["cls", "cls+mean_patch"])
-    parser.add_argument("--text-model", default="platonic-jepa-wiki-bert-b")
-    parser.add_argument("--dataset", default="nlphuji/flickr30k")
+    parser.add_argument("--text-model", default="all-mpnet-base-v2")
+    parser.add_argument("--dataset", default="lmms-lab-encoder/flickr30k")
     parser.add_argument("--num-pairs", type=int, default=1500)
     parser.add_argument("--query", default="a dog running on the beach")
+    parser.add_argument("--from-hub", action="store_true", help="Load pre-fitted InfoNCE adapter from HF Hub")
+    parser.add_argument("--hub-repo", default=None, help="Optional HF Hub repo ID (defaults to DEFAULT_HUB_REPO)")
+    parser.add_argument("--map-type", default="infonce_linear", choices=["infonce_linear", "infonce_mlp"])
     parser.add_argument("--save", default=None, help="Optional path to save fitted .safetensors rotation")
     args = parser.parse_args()
 
@@ -236,6 +252,9 @@ def main() -> None:
             dataset_name=args.dataset,
             num_pairs=args.num_pairs,
             query=args.query,
+            from_hub=args.from_hub,
+            hub_repo=args.hub_repo,
+            map_type=args.map_type,
             save_path=args.save,
         )
     else:
