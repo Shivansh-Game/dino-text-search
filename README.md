@@ -5,16 +5,19 @@
 Teams already index images with DINOv2 or DINOv3 because self-supervised vision features beat CLIP on fine-grained visual similarity, deduplication, and geometry. `dino-text-search` maps text queries from a frozen 109M `all-mpnet-base-v2` encoder directly into your untouched DINO vector space using tiny (2–12 MB) InfoNCE-trained `.safetensors` alignment maps—hitting **66.2% R@1 / 91.1% R@5 / 95.5% R@10** on Flickr30k 1k.
 
 - **Zero DB migration:** `raw_cosine` adapters query standard L2-normalized DINO indexes directly—no re-encoding your image corpus.
+- **Supports 384 Token Queries:** 5 times CLIP's 77 token limit.
 - **Covers all 7 DINOv2 & DINOv3 backbones:** ViT-S/14, ViT-B/14, ViT-L/14, ViT-g/14, DINOv3-L/16, DINOv3-H+/16, and DINOv3-7B/16.
-- **Pure-NumPy projection:** Pre-fitted `.safetensors` weights live on [Hugging Face Hub (Shivansh-1127581/dino-text-rotations)](https://www.google.com/search?q=https%3A%2F%2Fhuggingface.co%2FShivansh-1127581%2Fdino-text-rotations), not inside the pip package.
+- **Pure-NumPy projection:** Pre-fitted `.safetensors` weights live on [Hugging Face Hub (`Shivansh-1127581/dino-text-rotations`)](https://huggingface.co/Shivansh-1127581/dino-text-rotations), not inside the pip package.
 - **Custom domain tuning:** Fit your own adapter on your own catalog in seconds with `fit_adapter(...)`.
+
+[assets/demo.gif]
 
 ---
 
 ## Install
 
 ```bash
-pip install "dino-text-search[hf] @ git+https://github.com/Shivansh-1127581/dino-text-search.git"
+pip install "dino-text-search[hf] @ git+https://github.com/Shivansh-Game/dino-text-search.git"
 ```
 
 ---
