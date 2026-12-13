@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dino-text-search"
+version = "0.1.0"
+description = "Drop-in text search for existing DINOv2/DINOv3 image vector databases via one orthogonal Procrustes rotation to Platonic JEPA."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=1.24",
+]
+
+[project.optional-dependencies]
+hf = [
+    "torch>=2.2",
+    "transformers>=4.45",
+    "safetensors>=0.4",
+    "huggingface_hub>=0.25",
+    "pillow>=10.0",
+    "tqdm>=4.66",
+]
+datasets = [
+    "datasets>=3.0",
+]
+dev = [
+    "pytest>=8.0",
+]
+
+[project.scripts]
+dino-text-fit = "dino_text.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
