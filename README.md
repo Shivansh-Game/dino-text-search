@@ -63,7 +63,8 @@ All adapters are trained on **69,504 image–caption pairs** (Flickr30k train + 
 > - **`raw_cosine` (zero DB changes) stays within 0.004–0.020 of `centered`** (e.g., `dinov3-vitl16-cls_mean_patch` hits **0.640 R@1 / 0.898 R@5 / 0.950 R@10** with zero re-indexing).
 > - **DINOv3-L/16** (300M) delivers nearly identical retrieval accuracy to **DINOv3-7B/16** at a fraction of the compute and vector size.
 
-Full 56-Adapter Benchmark Table (All Presets, Maps, and Modes)
+<summary>Full 56-Adapter Benchmark Table (All Presets, Maps, and Modes) </summary>
+<details>
 
 | Preset | Map | Mode | Dim | m10NN | R@1 | R@5 | R@10 |
 | :--- | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
@@ -123,7 +124,7 @@ Full 56-Adapter Benchmark Table (All Presets, Maps, and Modes)
 | `dinov3-vit7b16-cls_mean_patch` | `infonce_linear` | `centered` | 8192→768 | 0.279 | 0.662 | 0.906 | 0.952 |
 | `dinov3-vit7b16-cls_mean_patch` | `infonce_mlp` | `raw_cosine` | 8192→768 | 0.279 | 0.640 | 0.904 | 0.951 |
 | `dinov3-vit7b16-cls_mean_patch` | `infonce_mlp` | `centered` | 8192→768 | 0.279 | 0.659 | 0.911 | 0.955 |
-
+</details>
 ---
 
 ## Fit Your Own Custom Domain Adapter
